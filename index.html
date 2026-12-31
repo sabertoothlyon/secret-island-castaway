@@ -50,13 +50,14 @@ canvas{display:block}
 <button id="menuBtn" aria-label="Menu">☰</button>
 <div id="panel">
 <h2>🏝️ Secret Island Castaway</h2>
-<p>Stranded at Kualoa's Secret Island. Gather, build a shelter and fire, then light a signal fire so a boat spots you.</p>
+<p>Stranded at Kualoa's Secret Island. Gather, build a shelter and fire, then light a signal fire — or fire the pirate cannon. A wreck, treasure map, gunpowder barrels and a parrot await.</p>
 <h3>Objectives</h3><ul id="objList"></ul>
 <h3>Controls</h3>
 <p>Phone: left joystick to walk, drag right side to look, tap the round button to gather/build.<br>
 Desktop: WASD + mouse drag (or click for pointer lock), E to interact, Shift to hurry.</p>
 <h3>Survival</h3>
 <p>🥥 coconuts feed + hydrate · 🐟 spear fish in the shallows, cook at fire · 🪵 driftwood builds · 💧 seep by the rocks refills water. Sleep at your shelter to restore energy.</p>
+<h3>Pirate wreck</h3><p>🏴‍☠️ Board the wreck on the reef for a treasure map, rum, salt pork and gunpowder. Follow the skeleton to the red X, blast the barrels (stand back!), or fire the beach cannon as your rescue signal.</p>
 <button id="lookBtn" class="alt">🎨 Look: Day</button>
 <button id="soundBtn" class="alt">🔇 Sound: Off</button>
 <button id="restartBtn">↺ Restart</button>
@@ -81,6 +82,7 @@ Desktop: WASD + mouse drag (or click for pointer lock), E to interact, Shift to 
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.159.0/three.min.js"></script>
 <script>if(!window.THREE)document.write('<script src="assets/three.min.js"><\/script>');</script>
+<script src="assets/GLTFLoader.js"></script>
 <script>
 "use strict";
 /* Secret Island Castaway — own code, flat-clean low-poly survival. */
@@ -376,9 +378,258 @@ for(let i=0;i<7;i++){const b=new THREE.Group(), bm=mat(0xffffff);
     w.rotation.z=s*1.25; w.position.x=s*1.1; w.scale.z=.25; b.add(w);});
   scene.add(b); birds.push({g:b,a:rnd()*6.28,r:rr(60,130),h:rr(34,58),sp:rr(.05,.1)});}
 
+/* ===== Pirate wreck, treasure, gunpowder, cannon, parrot =====
+   Rigged GLBs lazy-load from Andy's rigged-models library (CC0);
+   procedural stand-ins show instantly and remain if a load fails. */
+const PIRATE={map:false,clue:0,dig:0,treasure:false,cannonFired:false,parrot:false,exploded:false,loaded:{}};
+const wreckPos={x:94,z:-62}, cannonPos={x:60,z:-40}, treasurePos={x:-48,z:-34};
+const mixers=[], booms=[];
+function pbox(w,h,d,c,x,y,z,ry){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));
+  m.position.set(x||0,y||0,z||0); if(ry)m.rotation.y=ry; m.castShadow=true; return m;}
+function pcyl(rt,rb,h,c,x,y,z,seg){const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg||9),mat(c));
+  m.position.set(x||0,y||0,z||0); m.castShadow=true; return m;}
+const wreck=new THREE.Group();
+(function buildWreck(){
+  const hull=pbox(26,5,8,0x6e4f30,0,1.6,0); hull.rotation.z=.16; wreck.add(hull);
+  const bow=new THREE.Mesh(new THREE.ConeGeometry(4,11,4),mat(0x7d5a38));
+  bow.rotation.z=-Math.PI/2.3; bow.position.set(16,3.4,0); bow.scale.z=.72; wreck.add(bow);
+  const stern=pbox(6,7,8.4,0x5d422a,-12,4.6,0); stern.rotation.z=.16; wreck.add(stern);
+  [-4,5].forEach((x,i)=>{const mast=pcyl(.22,.34,i?15:19,0x8a6a4a,x,9,0,7); mast.rotation.z=i?.32:-.12; wreck.add(mast);
+    const yard=pcyl(.12,.12,10-i*2,0x8a6a4a,x+(i?2.4:-1.1),14-i*2,0,6); yard.rotation.x=Math.PI/2; wreck.add(yard);
+    const sail=pbox(.16,6-i,7-i*1.4,0xf3e6cf,x+(i?2.4:-1.1),10.6-i,0); sail.rotation.z=.14; wreck.add(sail);});
+  wreck.add(pbox(.1,1.7,3.2,0x22242a,2.8,18.2,0));
+  wreck.position.set(wreckPos.x,-.4,wreckPos.z); wreck.rotation.y=-.72; wreck.rotation.z=.07;
+  scene.add(wreck);
+})();
+const cannonG=new THREE.Group();
+(function buildCannon(){
+  const barrel=pcyl(.42,.58,4.6,0x33373d,0,1.25,0,11); barrel.rotation.z=Math.PI/2-.18; cannonG.add(barrel);
+  cannonG.add(pbox(2.6,.7,1.7,0x7d5a38,-.4,.65,0));
+  [[-1.1,-.85],[-1.1,.85],[.5,-.85],[.5,.85]].forEach(p=>{const w=pcyl(.62,.62,.28,0x5d422a,p[0],.62,p[1],11);
+    w.rotation.x=Math.PI/2; cannonG.add(w);});
+  [[2.2,-1.5,.45],[3.1,-1.5,.45],[2.65,-1.5,1.25]].forEach(p=>{const b=new THREE.Mesh(
+    new THREE.SphereGeometry(.48,10,8),mat(0x26282c)); b.position.set(p[0],p[2],p[1]); cannonG.add(b);});
+  cannonG.position.set(cannonPos.x,groundH(cannonPos.x,cannonPos.z),cannonPos.z);
+  cannonG.rotation.y=.72; scene.add(cannonG);
+})();
+const barrelSpots=[{x:-54,z:-20},{x:-56.5,z:-22.5},{x:-52,z:-23}];
+const barrelMeshes=[];
+function makeBarrel(x,z){
+  const g=new THREE.Group();
+  g.add(pcyl(.85,.98,1.9,0x5a4632,0,.95,0,11));
+  [.35,1,1.65].forEach(y=>{const band=new THREE.Mesh(new THREE.TorusGeometry(.94,.07,6,18),mat(0x2c2c30));
+    band.rotation.x=Math.PI/2; band.position.y=y; g.add(band);});
+  const xMark=pbox(1.15,.18,.06,0xd94f30,0,1.15,.96); xMark.rotation.z=.7; g.add(xMark);
+  const x2=pbox(1.15,.18,.06,0xd94f30,0,1.15,.97); x2.rotation.z=-.7; g.add(x2);
+  g.position.set(x,groundH(x,z),z); scene.add(g); barrelMeshes.push(g); return g;
+}
+barrelSpots.forEach(p=>makeBarrel(p.x,p.z));
+/* Rocks blocking a loot nook behind the barrels */
+const blastRocks=new THREE.Group();
+for(let i=0;i<9;i++){const r=new THREE.Mesh(new THREE.DodecahedronGeometry(rr(.9,1.9),0),mat(0x7d807f));
+  r.position.set(-60+rr(-2.5,2.5),groundH(-60,-27)+rr(.4,2.2),-27+rr(-2,2));
+  r.rotation.set(rnd()*3,rnd()*3,rnd()*3); r.castShadow=true; blastRocks.add(r);}
+scene.add(blastRocks);
+const chestG=new THREE.Group();
+(function buildChest(){
+  chestG.add(pbox(2.2,1.1,1.4,0x7d5a38,0,.55,0));
+  const lid=pcyl(.72,.72,2.2,0x8a6238,0,1.1,0,10); lid.rotation.z=Math.PI/2; lid.scale.z=.95; chestG.add(lid);
+  chestG.add(pbox(.34,1.35,1.46,0xd9a441,0,.75,0));
+  chestG.add(pbox(.5,.55,.14,0xf6c453,0,.95,.74));
+  chestG.position.set(treasurePos.x,groundH(treasurePos.x,treasurePos.z)-.85,treasurePos.z);
+  chestG.rotation.y=.5; scene.add(chestG);
+})();
+const xMarkG=new THREE.Group();
+[-.7,.7].forEach(a=>{const s=pbox(3.4,.12,.55,0xd94f30,0,.1,0); s.rotation.y=a; xMarkG.add(s);});
+xMarkG.position.set(treasurePos.x,groundH(treasurePos.x,treasurePos.z)+.08,treasurePos.z);
+xMarkG.visible=false; scene.add(xMarkG);
+/* Skeleton guard (procedural bones; GLB swaps in) */
+const skeletonG=new THREE.Group();
+(function buildSkeleton(){
+  const bone=0xe8e0c8;
+  const skull=new THREE.Mesh(new THREE.SphereGeometry(.52,9,7),mat(bone)); skull.position.y=1.05; skeletonG.add(skull);
+  [-.18,.18].forEach(x=>{const eye=new THREE.Mesh(new THREE.SphereGeometry(.11,7,6),mat(0x1c1c20));
+    eye.position.set(x,1.12,.46); skeletonG.add(eye);});
+  for(let i=0;i<4;i++){const rib=new THREE.Mesh(new THREE.TorusGeometry(.55-i*.06,.07,6,14),mat(bone));
+    rib.rotation.x=Math.PI/2.25; rib.position.y=.55-i*.22; skeletonG.add(rib);}
+  const arm=pcyl(.09,.09,1.7,bone,.75,.45,.25,6); arm.rotation.z=1.15; skeletonG.add(arm);
+  const blade=pbox(.09,1.7,.34,0xb9c4cc,1.55,.35,.3); blade.rotation.z=.5; skeletonG.add(blade);
+  skeletonG.position.set(treasurePos.x+3.4,groundH(treasurePos.x+3.4,treasurePos.z+2)+.25,treasurePos.z+2);
+  skeletonG.rotation.y=-.8; scene.add(skeletonG);
+})();
+/* Parrot companion (procedural; rigged GLB swaps in) */
+const parrotG=new THREE.Group(); const parrotWings=[];
+(function buildParrot(){
+  const body=new THREE.Mesh(new THREE.SphereGeometry(.42,10,8),mat(0x2fae5f));
+  body.scale.set(.85,.95,1.35); parrotG.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.3,10,8),mat(0xe94f4f)); head.position.set(0,.42,.42); parrotG.add(head);
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(.17,.48,7),mat(0xf2a541));
+  beak.rotation.x=Math.PI/2.25; beak.position.set(0,.36,.78); parrotG.add(beak);
+  [-1,1].forEach(s=>{const w=pbox(1.25,.09,.62,s<0?0x2a9dcc:0x37b6a2,s*.72,.12,-.05);
+    w.geometry.translate(s*.55,0,0); w.position.x=s*.18; parrotG.add(w); parrotWings.push(w);});
+  const tail=pbox(.3,.08,1.25,0x2a9dcc,0,-.08,-.85); tail.rotation.x=.35; parrotG.add(tail);
+  parrotG.position.set(wreckPos.x-8,9,wreckPos.z+8); scene.add(parrotG);
+})();
+/* Cartoon explosion */
+function boom(x,y,z,big){
+  const N=big?260:140, pos=new Float32Array(N*3), vel=[];
+  for(let i=0;i<N;i++){pos[i*3]=x;pos[i*3+1]=y;pos[i*3+2]=z;
+    const a=rnd()*6.283,e=rr(-.25,1.15),sp=rr(6,big?24:16);
+    vel.push([Math.cos(a)*Math.cos(e)*sp,Math.sin(e)*sp+7,Math.sin(a)*Math.cos(e)*sp]);}
+  const geo=new THREE.BufferGeometry(); geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
+  const pts=new THREE.Points(geo,new THREE.PointsMaterial({color:0xffa03c,size:big?.85:.65,
+    transparent:true,opacity:.95,depthWrite:false}));
+  scene.add(pts);
+  const flash=new THREE.PointLight(0xffb35c,big?7:4,55,1.7); flash.position.set(x,y+2,z); scene.add(flash);
+  booms.push({pts,vel,age:0,flash});
+  beep(72,.7,"sawtooth"); setTimeout(()=>beep(48,.9,"triangle"),90);
+}
+function stepBooms(dt){
+  for(let i=booms.length-1;i>=0;i--){const b=booms[i]; b.age+=dt;
+    const p=b.pts.geometry.attributes.position;
+    for(let j=0;j<b.vel.length;j++){const v=b.vel[j]; v[1]-=dt*17;
+      p.setXYZ(j,p.getX(j)+v[0]*dt,Math.max(.25,p.getY(j)+v[1]*dt),p.getZ(j)+v[2]*dt);}
+    p.needsUpdate=true; b.pts.material.opacity=clamp(1-b.age/1.7,0,1);
+    b.pts.material.color.setHSL(.07-b.age*.025,1,.58);
+    b.flash.intensity*=Math.pow(.015,dt);
+    if(b.age>1.8){scene.remove(b.pts); scene.remove(b.flash); booms.splice(i,1);}}
+}
+/* Cannonball */
+const cannonball=new THREE.Mesh(new THREE.SphereGeometry(.46,11,9),mat(0x26282c));
+cannonball.visible=false; scene.add(cannonball);
+let ballAnim=null;
+function fireCannon(){
+  const sx=cannonPos.x+2.6,sz=cannonPos.z-1.8,sy=groundH(cannonPos.x,cannonPos.z)+2.1;
+  boom(sx,sy,sz,false);
+  cannonball.visible=true; ballAnim={t:0,sx,sy,sz,tx:190,tz:-150};
+  PIRATE.cannonFired=true;
+  toast("💥 BOOM! Cannon signal fired across the channel!");
+  if(!S.signal&&S.shelter){S.signal=true;objective();}
+  else if(!S.shelter)toast("A boat might hear that — but build a shelter to survive until rescue");
+}
+/* Pirate interactions */
+function pirateObjectiveText(){
+  if(PIRATE.treasure)return "🏴‍☠️ Treasure found! Gold, rum and pork secured";
+  if(PIRATE.map&&PIRATE.clue>=2)return "🗺️ Map clue: dig at the red X, west palms";
+  if(PIRATE.map)return "🗺️ Map clue: follow the skeleton's cutlass west";
+  return "🏴‍☠️ Optional: explore the pirate wreck on the reef";
+}
+addItem({x:wreckPos.x-13,z:wreckPos.z+9,r:9,
+  label:()=>PIRATE.map?"🏴‍☠️ Search wreck again":"🏴‍☠️ Board the pirate wreck",
+  act:()=>{
+    if(!PIRATE.map){PIRATE.map=true;PIRATE.clue=1;
+      gain("rum",1);gain("pork",1);gain("powder",1);
+      toast("🗺️ Treasure map! +rum 🍾 +salt pork 🍖 +gunpowder 🧨");
+      setTimeout(()=>toast("Map: “Where the skeleton points, dig at X”"),2800);
+      PIRATE.parrot=true; toast("🦜 A parrot adopts you! “Pieces of eight!”");
+    }else{gain("wood",2);toast("Salvaged +2 ship timber 🪵");}
+    objective();
+  }});
+addItem({x:treasurePos.x+3.4,z:treasurePos.z+2,r:6,
+  label:()=>"💀 Inspect the skeleton",
+  act:()=>{ if(!PIRATE.map){toast("A skeleton clutching a cutlass… pointing west. Find its map?");}
+    else if(PIRATE.clue<2){PIRATE.clue=2;xMarkG.visible=true;
+      toast("💀 The cutlass points at a red X! Dig there");}
+    else toast("💀 “Dead men tell no tales,” squawks the parrot");
+    objective(); }});
+addItem({x:treasurePos.x,z:treasurePos.z,r:5.5,
+  label:()=>PIRATE.treasure?"💰 Treasure chest (empty)":(PIRATE.clue>=2?"⛏️ Dig at the X ("+PIRATE.dig+"/3)":"🏝️ Suspicious soft sand"),
+  act:()=>{
+    if(PIRATE.treasure){toast("Empty but for sand and glory 💰");return;}
+    if(PIRATE.clue<2){toast("Soft sand. Something might be buried here…");return;}
+    PIRATE.dig++;
+    if(PIRATE.dig<3){toast("⛏️ Digging… "+PIRATE.dig+"/3 — thunk?");}
+    else{PIRATE.treasure=true;chestG.position.y=groundH(treasurePos.x,treasurePos.z)+.15;
+      gain("gold",25);gain("rum",2);gain("pork",2);
+      toast("💰 TREASURE! +25 gold 🪙 +2 rum 🍾 +2 salt pork 🍖");
+      boom(treasurePos.x,groundH(treasurePos.x,treasurePos.z)+2.4,treasurePos.z,false);}
+    objective();
+  }});
+addItem({x:-54,z:-21.5,r:7,
+  label:()=>PIRATE.exploded?"🧨 Blasted-open loot nook":"🧨 Gunpowder barrels — light the fuse?",
+  act:()=>{
+    if(PIRATE.exploded){gain("rum",1);gain("pork",1);toast("Looted the nook: +rum 🍾 +pork 🍖");return;}
+    toast("🧨 Fuse lit… run!"); beep(1200,.25,"square");
+    setTimeout(()=>{
+      barrelSpots.forEach((p,i)=>setTimeout(()=>boom(p.x,groundH(p.x,p.z)+1.4,p.z,true),i*260));
+      setTimeout(()=>{PIRATE.exploded=true;blastRocks.visible=false;
+        barrelMeshes.forEach(b=>b.visible=false);
+        const d=Math.hypot(player.x+54,player.z+21.5);
+        if(d<13){S.health=clamp(S.health-9,1,100);
+          player.x+=(player.x+54)/Math.max(d,1)*7;player.z+=(player.z+21.5)/Math.max(d,1)*7;
+          toast("💥 Cartoon blast singed you! Rocks cleared — loot nook open");}
+        else toast("💥 Chain explosion! Rocks cleared — loot nook open");
+        gain("powder",1);objective();
+      },900);
+    },1400);
+  }});
+addItem({x:cannonPos.x,z:cannonPos.z,r:6.5,
+  label:()=>S.inv.powder>0?"💣 Fire cannon signal (1 🧨)":"💣 Ship's cannon (needs gunpowder 🧨)",
+  act:()=>{
+    if(S.inv.powder<=0){toast("No gunpowder — check the wreck or the barrels 🧨");return;}
+    S.inv.powder--; fireCannon(); refreshInv(); objective();
+  }});
+/* Lazy GLB swaps from the rigged-models library */
+const GLB_BASE="https://sabertoothlyon.github.io/rigged-models/models/";
+function fitGLB(obj,targetH,groundY){
+  const bb=new THREE.Box3().setFromObject(obj), size=new THREE.Vector3(), ctr=new THREE.Vector3();
+  bb.getSize(size); bb.getCenter(ctr);
+  const s=targetH/Math.max(size.y,.001); obj.scale.setScalar(s);
+  obj.position.x-=ctr.x*s; obj.position.z-=ctr.z*s;
+  obj.position.y+=(groundY!==undefined?groundY:0)-bb.min.y*s;
+  obj.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  return obj;
+}
+function loadGLB(slug,targetH,parent,groundY,animName){
+  if(!window.THREE||!THREE.GLTFLoader)return;
+  new THREE.GLTFLoader().load(GLB_BASE+slug+".glb",g=>{
+    const obj=fitGLB(g.scene,targetH,groundY);
+    parent.add(obj); PIRATE.loaded[slug]=true;
+    if(g.animations&&g.animations.length){
+      const mx=new THREE.AnimationMixer(obj);
+      const clip=g.animations.find(a=>a.name===animName)||g.animations[0];
+      mx.clipAction(clip).play(); mixers.push(mx);
+    }
+  },undefined,()=>{/* procedural stand-in remains */});
+}
+function lazyPirateGLBs(){
+  if(PIRATE._lazy)return; PIRATE._lazy=true;
+  const jobs=[
+    ()=>{const holder=new THREE.Group(); holder.position.copy(wreck.position);
+      holder.rotation.copy(wreck.rotation); scene.add(holder);
+      loadGLB("pirate-ship",21,holder,-2.2); wreck.userData.glbHolder=holder;},
+    ()=>loadGLB("parrot",1.15,parrotG,-.55,"fly"),
+    ()=>loadGLB("ship-cannon",2.1,cannonG,0),
+    ()=>loadGLB("treasure-chest",1.7,chestG,0),
+    ()=>barrelMeshes.forEach(b=>loadGLB("rum-barrel",1.9,b,0)),
+    ()=>loadGLB("skeleton-warrior",2.5,skeletonG,0,"idle")
+  ];
+  jobs.forEach((j,i)=>setTimeout(j,600+i*900));
+}
+let parrotT=0;
+function stepPirate(dt,t){
+  mixers.forEach(m=>m.update(dt)); stepBooms(dt);
+  if(ballAnim){ballAnim.t+=dt/2.6; const k=clamp(ballAnim.t,0,1);
+    cannonball.position.set(lerp(ballAnim.sx,ballAnim.tx,k),
+      lerp(ballAnim.sy,-.4,k)+Math.sin(k*Math.PI)*34,lerp(ballAnim.sz,ballAnim.tz,k));
+    if(k>=1){boom(ballAnim.tx,1.2,ballAnim.tz,false);cannonball.visible=false;ballAnim=null;
+      toast("🌊 Splash! Every boat in the channel heard that");}}
+  /* Parrot: circles wreck until adopted, then follows player */
+  parrotT+=dt;
+  const cx=PIRATE.parrot?player.x:wreckPos.x-8, cz=PIRATE.parrot?player.z:wreckPos.z+8;
+  const rad=PIRATE.parrot?6.5:13, sp=PIRATE.parrot?.85:.5;
+  const px=cx+Math.cos(parrotT*sp)*rad, pz=cz+Math.sin(parrotT*sp)*rad;
+  const py=(PIRATE.parrot?Math.max(groundH(player.x,player.z),0)+5.2:9)+Math.sin(parrotT*2.2)*.7;
+  parrotG.position.lerp(V3(px,py,pz),1-Math.pow(.02,dt));
+  parrotG.rotation.y=-parrotT*sp+(PIRATE.parrot?0:0);
+  parrotWings.forEach((w,i)=>{w.rotation.z=(i?-1:1)*(.25+Math.sin(parrotT*13)*.75);});
+  if(PIRATE.parrot&&S.started&&Math.random()<dt*.012)
+    toast("🦜 “"+["Pieces of eight!","Dig at the X!","Boat! Boat!","Coconut! Coconut!"][Math.floor(Math.random()*4)]+"”");
+}
+
 /* State */
 const S={started:false,over:false,health:100,hunger:80,thirst:75,energy:90,
-  inv:{coconut:0,fish:0,wood:0,water:0},shelter:false,fire:false,signal:false,
+  inv:{coconut:0,fish:0,wood:0,water:0,rum:0,pork:0,powder:0,gold:0},shelter:false,fire:false,signal:false,
   day:1,time:.34,weather:"clear",weatherT:70,rescueT:-1,look:"day",sound:false};
 const player={x:52,z:44,yaw:.82,pitch:-.03,vx:0,vz:0};
 function gain(k,n){S.inv[k]+=n; refreshInv();}
@@ -386,7 +637,7 @@ function hideItem(o,secs){o.hidden=secs; if(o.mesh)o.mesh.visible=false;}
 let toastT=null;
 function toast(msg){const t=$("toast");t.textContent=msg;t.style.opacity=1;
   clearTimeout(toastT); toastT=setTimeout(()=>t.style.opacity=0,2600);}
-function refreshInv(){$("inv").textContent="🥥 "+S.inv.coconut+" · 🐟 "+S.inv.fish+" · 🪵 "+S.inv.wood+" · 💧 "+S.inv.water;
+function refreshInv(){$("inv").textContent="🥥 "+S.inv.coconut+" · 🐟 "+S.inv.fish+" · 🪵 "+S.inv.wood+" · 💧 "+S.inv.water+(S.inv.rum?" · 🍾 "+S.inv.rum:"")+(S.inv.pork?" · 🍖 "+S.inv.pork:"")+(S.inv.powder?" · 🧨 "+S.inv.powder:"")+(S.inv.gold?" · 🪙 "+S.inv.gold:"");
   const q=$("quick"); q.innerHTML="";
   const mk=(icon,k,fn)=>{if(S.inv[k]<=0)return;const b=document.createElement("button");
     b.innerHTML=icon+"<b>"+S.inv[k]+"</b>"; b.onclick=fn; q.appendChild(b);};
@@ -395,6 +646,8 @@ function refreshInv(){$("inv").textContent="🥥 "+S.inv.coconut+" · 🐟 "+S.i
     if(S.fire&&Math.hypot(player.x-firePos.x,player.z-firePos.z)<8){S.hunger=clamp(S.hunger+48,0,100);toast("Cooked fish! 🐟🔥");}
     else{S.hunger=clamp(S.hunger+20,0,100);S.health=clamp(S.health-4,0,100);toast("Raw fish… cook it at the fire next time");}
     refreshInv();});
+  mk("🍖","pork",()=>{S.inv.pork--;S.hunger=clamp(S.hunger+55,0,100);toast("Salt pork 🍖 Pirate provisions!");refreshInv();});
+  mk("🍾","rum",()=>{S.inv.rum--;S.thirst=clamp(S.thirst+22,0,100);S.energy=clamp(S.energy+18,0,100);S.hunger=clamp(S.hunger-6,0,100);toast("Rum 🍾 Yo ho ho — mostly sugar and courage");refreshInv();});
   mk("💧","water",()=>{S.inv.water--;S.thirst=clamp(S.thirst+42,0,100);toast("Fresh water 💧");refreshInv();});}
 const OBJECTIVES=[
  ["Gather 3 coconuts or fish",()=>S.inv.coconut+S.inv.fish>=3||S.shelter],
@@ -406,7 +659,7 @@ const OBJECTIVES=[
 function objective(){
   const cur=OBJECTIVES.find(o=>!o[1]());
   $("objective").textContent=S.signal?"🚤 Signal fire lit — boat incoming!":(cur?"🎯 "+cur[0]:"🎯 Survive");
-  $("objList").innerHTML=OBJECTIVES.map(o=>"<li>"+(o[1]()?"✅":"⬜")+" "+o[0]+"</li>").join("");}
+  $("objList").innerHTML=OBJECTIVES.map(o=>"<li>"+(o[1]()?"✅":"⬜")+" "+o[0]+"</li>").join("")+"<li>"+pirateObjectiveText()+"</li>";}
 function sleep(){S.time=.30;S.day++;S.energy=100;S.hunger=clamp(S.hunger-14,0,100);S.thirst=clamp(S.thirst-16,0,100);
   toast("Slept under the palms 🌅 Day "+S.day); rollWeather(true);}
 function rollWeather(force){const r=rnd();
@@ -468,7 +721,7 @@ $("actBtn").onclick=doInteract;
 $("menuBtn").onclick=()=>$("panel").classList.toggle("open");
 $("restartBtn").onclick=()=>location.reload();
 $("againBtn").onclick=()=>location.reload();
-$("startBtn").onclick=()=>{S.started=true;$("intro").style.display="none";
+$("startBtn").onclick=()=>{S.started=true;lazyPirateGLBs();$("intro").style.display="none";
   toast("Gather coconuts under the palms 🥥"); objective();};
 $("soundBtn").onclick=e=>{S.sound=!S.sound;e.target.textContent=S.sound?"🔊 Sound: On":"🔇 Sound: Off";beep(880,.15);};
 $("lookBtn").onclick=e=>{S.look=S.look==="day"?"diorama":(S.look==="diorama"?"scary":"day");
@@ -565,7 +818,7 @@ function tick(now){requestAnimationFrame(tick);
     camera.position.set(Math.cos(a)*88,26,Math.sin(a)*88); camera.lookAt(0,2,0);}
   /* ambient life */
   stepSky(S.started?dt:dt*.25);
-  stepFish(dt,elapsed); stepPrints(dt);
+  stepFish(dt,elapsed); stepPrints(dt); stepPirate(dt,elapsed);
   lagoon.position.y=-.32+Math.sin(elapsed*.9)*.05;
   ocean.position.y=-.55+Math.sin(elapsed*.6)*.07;
   clouds.forEach((c,i)=>{c.position.x+=dt*(1.1+i*.06); if(c.position.x>460)c.position.x=-460;});
@@ -590,7 +843,7 @@ addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updat
   renderer.setSize(innerWidth,innerHeight);});
 refreshInv(); objective();
 /* Test hooks */
-window.__game={S,player,items,gain,objective,
+window.__game={S,player,items,gain,objective,PIRATE,lazyPirateGLBs,fireCannon,boom,
   start:()=>$("startBtn").click(),
   give:(k,n)=>{gain(k,n);objective();},
   teleport:(x,z,yaw)=>{player.x=x;player.z=z;if(yaw!==undefined)player.yaw=yaw;findNearest();},
